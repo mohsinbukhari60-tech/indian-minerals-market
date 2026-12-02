@@ -1,4 +1,4 @@
-const CACHE_NAME = 'imm-b2b-v4';
+const CACHE_NAME = 'imm-b2b-v5';
 const ASSETS = ['/', '/index.html', '/manifest.json', '/bauxite-mine-hero.webp', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
