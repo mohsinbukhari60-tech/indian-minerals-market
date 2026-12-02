@@ -1,0 +1,92 @@
+
+name: Install Final Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Extract and install release
+        run: |
+          python - <<'PY'
+          import zipfile, pathlib, shutil
+
+          archive = pathlib.Path("release.zip")
+          assert archive.exists(), "release.zip missing"
+
+          temp = pathlib.Path("/tmp/imm-release")
+          shutil.rmtree(temp, ignore_errors=True)
+          temp.mkdir()
+
+          with zipfile.ZipFile(archive) as z:
+              for item in z.infolist():
+                  p = pathlib.PurePosixPath(item.filename)
+                  if p.is_absolute() or ".." in p.parts:
+                      raise ValueError("Unsafe ZIP path")
+              z.extractall(temp)
+
+          candidates = [
+              temp,
+              *[p for p in temp.iterdir() if p.is_dir()]
+          ]
+          roots = [
+              p for p in candidates
+              if (p / "package.json").is_file()
+          ]
+          if len(roots) != 1:
+              raise RuntimeError("Project root not found uniquely")
+
+          source = roots[0]
+          required = [
+              "functions/api/leads.js",
+              "functions/api/listings.js",
+              "public/index.html",
+              "migrations/0001_launch_leads.sql",
+              "migrations/0002_public_contact_consent.sql",
+              "tests/pages-functions.test.js",
+              "wrangler.toml"
+          ]
+          for f in required:
+              if not (source / f).is_file():
+                  raise RuntimeError("Missing: " + f)
+
+          for item in pathlib.Path(".").iterdir():
+              if item.name in (".git", ".github"):
+                  continue
+              shutil.rmtree(item) if item.is_dir() else item.unlink()
+
+          for item in source.iterdir():
+              if item.name == ".github":
+                  continue
+              dest = pathlib.Path(item.name)
+              if item.is_dir():
+                  shutil.copytree(item, dest)
+              else:
+                  shutil.copy2(item, dest)
+
+          archive.unlink()
+          PY
+
+      - name: Run tests
+        run: npm test
+
+      - name: Commit final release
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "Install corrected final release"
+          git push
